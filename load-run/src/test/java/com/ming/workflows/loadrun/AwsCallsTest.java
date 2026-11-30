@@ -82,12 +82,13 @@ class AwsCallsTest {
     private LoadRunContext context(Map<String, String> variables) {
         Environment environment = new Environment(variables);
         AwsClients clients = new AwsClients(aws.ssm, aws.ec2, aws.s3, aws.elb, aws.cloudWatch, aws.sts);
-        StateStore state = new StateStore(clients.s3(), () -> StateStore.bucketFor(clients.sts()),
-                () -> StateStore.keyFor(environment.required("WORKFLOW_NAME")));
+        ReportsBucket reports = new ReportsBucket(clients.sts());
+        StateStore state = new StateStore(clients.s3(), reports::name,
+                () -> ReportsBucket.stateKey(environment.required("WORKFLOW_NAME")));
         Console console = new Console("load-run", new PrintStream(aws.out, true, StandardCharsets.UTF_8),
                 new PrintStream(aws.err, true, StandardCharsets.UTF_8));
-        return new LoadRunContext(environment, clients, state, new SsmCommands(clients.ssm(), aws.sleeps::add),
-                console, Clock.fixed(FakeAws.NOW, ZoneOffset.UTC));
+        return new LoadRunContext(environment, clients, reports, state,
+                new SsmCommands(clients.ssm(), aws.sleeps::add), console, Clock.fixed(FakeAws.NOW, ZoneOffset.UTC));
     }
 
     private List<String> calls() {

@@ -26,9 +26,6 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
-import software.amazon.awssdk.services.sts.StsClient;
-import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
-import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
 
 class StateStoreTest {
 
@@ -170,16 +167,6 @@ class StateStoreTest {
         stored(body);
 
         assertEquals("http://h/?x=1", store.get("baseUrl"));
-    }
-
-    @Test
-    void bucketAndKeyNames() {
-        StsClient sts = mock(StsClient.class);
-        when(sts.getCallerIdentity(any(GetCallerIdentityRequest.class)))
-                .thenReturn(GetCallerIdentityResponse.builder().account("123").build());
-
-        assertEquals("eks-dev-load-reports-123", StateStore.bucketFor(sts));
-        assertEquals("reports/load-run-state/load-run-ab.env", StateStore.keyFor("load-run-ab"));
     }
 
     @Test

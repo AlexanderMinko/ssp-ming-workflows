@@ -10,8 +10,8 @@ import java.time.Clock;
 /**
  * Everything a load-run step uses. Tests build one with mocked clients, a sleeper that never sleeps and a fixed clock.
  */
-public record LoadRunContext(Environment environment, AwsClients clients, StateStore state, SsmCommands commands,
-                             Console console, Clock clock) {
+public record LoadRunContext(Environment environment, AwsClients clients, ReportsBucket reports, StateStore state,
+                             SsmCommands commands, Console console, Clock clock) {
 
     /**
      * Real clients, the state file of {@code WORKFLOW_NAME} in the account's reports bucket, real sleeps. Makes no AWS
@@ -20,10 +20,11 @@ public record LoadRunContext(Environment environment, AwsClients clients, StateS
      */
     public static LoadRunContext create(Environment environment, Console console) {
         AwsClients clients = AwsClients.create();
-        StateStore state = new StateStore(clients.s3(), () -> StateStore.bucketFor(clients.sts()),
-                () -> StateStore.keyFor(environment.required("WORKFLOW_NAME")));
+        ReportsBucket reports = new ReportsBucket(clients.sts());
+        StateStore state = new StateStore(clients.s3(), reports::name,
+                () -> ReportsBucket.stateKey(environment.required("WORKFLOW_NAME")));
         SsmCommands commands = new SsmCommands(clients.ssm(), Thread::sleep);
-        return new LoadRunContext(environment, clients, state, commands, console, Clock.systemUTC());
+        return new LoadRunContext(environment, clients, reports, state, commands, console, Clock.systemUTC());
     }
 
     /** {@code WORKFLOW_NAME}, Argo's name of this run. */

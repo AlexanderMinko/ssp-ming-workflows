@@ -15,14 +15,13 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
-import software.amazon.awssdk.services.sts.StsClient;
-import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
 
 /**
  * The workflow's state file in S3: {@code name=value} lines, readable with {@code aws s3 cp ... -}. Every call reads
  * the object and writes the whole file back, like {@code state_get}/{@code state_put}/{@code state_drop} in the bash.
- * A missing object reads as empty ({@link #readIfPresent}). Any other S3 failure propagates. The bucket and key may be given as suppliers:
- * they are resolved once, on the first access, so building a store makes no AWS call.
+ * A missing object reads as empty ({@link #readIfPresent}). Any other S3 failure propagates. The bucket and key may be
+ * given as suppliers: they are resolved once, on the first access, so building a store makes no AWS call. Which bucket
+ * and key is the workflow's business (load-run: {@code ReportsBucket}).
  */
 public final class StateStore {
 
@@ -41,15 +40,6 @@ public final class StateStore {
         this.s3 = s3;
         this.bucketSupplier = bucket;
         this.keySupplier = key;
-    }
-
-    /** {@code eks-dev-load-reports-<account id>} of the caller's account. */
-    public static String bucketFor(StsClient sts) {
-        return "eks-dev-load-reports-" + sts.getCallerIdentity(GetCallerIdentityRequest.builder().build()).account();
-    }
-
-    public static String keyFor(String workflowName) {
-        return "reports/load-run-state/" + workflowName + ".env";
     }
 
     /**

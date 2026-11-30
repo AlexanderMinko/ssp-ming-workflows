@@ -55,7 +55,7 @@ public final class CollectStep implements Step {
         String runFolder = state.get("runFolder");
         TimeWindow given = new TimeWindow(TimeWindow.parseUtc(startUtc), TimeWindow.parseUtc(endUtc));
         TimeWindow queried = given.padded();
-        String bucket = StateStore.bucketFor(context.clients().sts());
+        String bucket = context.reports().name();
 
         List<String> failedParts = new ArrayList<>();
         Path directory = Files.createTempDirectory("load-run-analysis");
@@ -64,9 +64,10 @@ public final class CollectStep implements Step {
             writeAlb(directory, queried, failedParts);
             writeVictoriaMetrics(directory, given, queried, runFolder, profileText, failedParts);
 
-            String prefix = runFolder.isEmpty() ? "no-report-" + context.workflowName() : runFolder;
-            upload(directory, bucket, "reports/" + prefix + "/analysis/");
-            context.console().say("analysis: s3://" + bucket + "/reports/" + prefix + "/analysis/ (window " + startUtc
+            String folder = runFolder.isEmpty() ? "no-report-" + context.workflowName() : runFolder;
+            String analysisPrefix = ReportsBucket.analysisPrefix(folder);
+            upload(directory, bucket, analysisPrefix);
+            context.console().say("analysis: s3://" + bucket + "/" + analysisPrefix + " (window " + startUtc
                     + " → " + endUtc + ", workflow status " + workflowStatus + ")");
         } finally {
             delete(directory);
@@ -82,7 +83,7 @@ public final class CollectStep implements Step {
      * includes the 403 that S3 answers under the workflow's role ({@link StateStore#readIfPresent}), without an ERROR.
      */
     private String profile(String bucket, String runFolder) {
-        String key = "reports/" + runFolder + "/profile.txt";
+        String key = ReportsBucket.profileKey(runFolder);
         try {
             return StateStore.readIfPresent(context.clients().s3(), bucket, key).orElse("");
         } catch (SdkException failure) {

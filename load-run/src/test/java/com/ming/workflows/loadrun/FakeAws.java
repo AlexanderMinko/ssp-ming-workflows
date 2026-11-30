@@ -161,8 +161,8 @@ final class FakeAws {
         SsmCommands commands = new SsmCommands(ssm, sleeps::add);
         Console console = new Console("load-run", new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
-        return new LoadRunContext(new Environment(variables), clients, state, commands, console,
-                Clock.fixed(NOW, ZoneOffset.UTC));
+        return new LoadRunContext(new Environment(variables), clients, new ReportsBucket(sts), state, commands,
+                console, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /** A valid form for workflow {@code load-run-x7k2p}, plus {@code extra} on top. */
