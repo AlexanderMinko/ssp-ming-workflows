@@ -45,14 +45,30 @@ public final class PreflightStep implements Step {
         context.console().say("AWS identity: " + context.identity().arn());
 
         String instanceId = findInstance();
+        requireOnline(instanceId);
+        requireIdle(instanceId);
+        String baseUrl = form.baseUrl().isEmpty() ? sharedAlbUrl() : form.baseUrl();
+        context.console().say("base URL: " + baseUrl);
+
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put(RunState.INSTANCE_ID, instanceId);
+        values.put(RunState.BASE_URL, baseUrl);
+        values.put(RunState.GIT_REF, form.gitRef());
+        context.state().putAll(values);
+    }
+
+    /** SSM must see the instance's agent, or no command reaches it. */
+    private void requireOnline(String instanceId) {
         String pingStatus = pingStatus(instanceId);
         if (!ONLINE.equals(pingStatus)) {
             throw new StepFailure("SSM sees " + instanceId + " as '" + pingStatus
                     + "', not Online. Is its SSM Agent running?");
         }
         context.console().say("load generator " + instanceId + " is Online");
+    }
 
-        // The cluster-side mutex can't see a manual run in tmux on the instance: look for one.
+    /** The cluster-side mutex can't see a manual run in tmux on the instance: look for one. */
+    private void requireIdle(String instanceId) {
         String commandId = context.commands().send(instanceId, RemoteScripts.busyCheck(), BUSY_CHECK_TIMEOUT_SECONDS,
                 "load-run preflight: busy check");
         CommandResult busyCheck = context.commands().waitFor(commandId, instanceId, BUSY_CHECK_POLL);
@@ -63,23 +79,16 @@ public final class PreflightStep implements Step {
             throw new StepFailure("a Gatling or sbt process already runs on " + instanceId + " (a manual run?): "
                     + firstLinesOnOneLine(busyCheck.output()));
         }
+    }
 
-        String baseUrl = form.baseUrl();
-        if (baseUrl.isEmpty()) {
-            String dnsName = new SharedAlb(context.clients().elb()).find().map(SharedAlb::dnsName).orElse("");
-            if (dnsName.isEmpty()) {
-                throw new StepFailure("baseUrl is empty and no ALB named " + SharedAlb.NAME_PREFIX
-                        + "* exists. Is the cluster up?");
-            }
-            baseUrl = "http://" + dnsName;
+    /** The default base URL when the form gives none: the shared ALB over plain HTTP. */
+    private String sharedAlbUrl() {
+        String dnsName = new SharedAlb(context.clients().elb()).find().map(SharedAlb::dnsName).orElse("");
+        if (dnsName.isEmpty()) {
+            throw new StepFailure("baseUrl is empty and no ALB named " + SharedAlb.NAME_PREFIX
+                    + "* exists. Is the cluster up?");
         }
-        context.console().say("base URL: " + baseUrl);
-
-        Map<String, String> values = new LinkedHashMap<>();
-        values.put(RunState.INSTANCE_ID, instanceId);
-        values.put(RunState.BASE_URL, baseUrl);
-        values.put(RunState.GIT_REF, form.gitRef());
-        context.state().putAll(values);
+        return "http://" + dnsName;
     }
 
     /** The one running instance tagged {@code Name=INSTANCE_NAME}. */
