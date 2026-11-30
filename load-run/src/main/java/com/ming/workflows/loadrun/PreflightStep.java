@@ -5,7 +5,9 @@ import com.ming.workflows.common.Step;
 import com.ming.workflows.common.StepFailure;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesResponse;
 import software.amazon.awssdk.services.ec2.model.Filter;
@@ -14,7 +16,6 @@ import software.amazon.awssdk.services.ec2.model.Reservation;
 import software.amazon.awssdk.services.ssm.model.DescribeInstanceInformationRequest;
 import software.amazon.awssdk.services.ssm.model.InstanceInformation;
 import software.amazon.awssdk.services.ssm.model.InstanceInformationStringFilter;
-import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
 
 /**
  * Preflight: the form, the AWS identity, the instance, a manual run already going, the base URL. Writes
@@ -37,8 +38,7 @@ public final class PreflightStep implements Step {
     @Override
     public void run() {
         LoadRunForm form = LoadRunForm.from(context.environment());
-        String arn = context.clients().sts().getCallerIdentity(GetCallerIdentityRequest.builder().build()).arn();
-        context.console().say("AWS identity: " + arn);
+        context.console().say("AWS identity: " + context.identity().arn());
 
         String instanceId = findInstance();
         String pingStatus = pingStatus(instanceId);
@@ -71,9 +71,11 @@ public final class PreflightStep implements Step {
         }
         context.console().say("base URL: " + baseUrl);
 
-        context.state().put("instanceId", instanceId);
-        context.state().put("baseUrl", baseUrl);
-        context.state().put("gitRef", form.gitRef());
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("instanceId", instanceId);
+        values.put("baseUrl", baseUrl);
+        values.put("gitRef", form.gitRef());
+        context.state().putAll(values);
     }
 
     /** The one running instance tagged {@code Name=INSTANCE_NAME}. */

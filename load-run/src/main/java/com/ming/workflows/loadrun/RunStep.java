@@ -5,7 +5,9 @@ import com.ming.workflows.common.StateStore;
 import com.ming.workflows.common.Step;
 import com.ming.workflows.common.StepFailure;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Run: {@code scripts/remote-run.sh} on the instance through SSM, as ec2-user, in the workflow's own clone. Writes
@@ -47,12 +49,15 @@ public final class RunStep implements Step {
                 + "; the full log is ~ec2-user/load-run/logs/" + workflowName + ".log there");
 
         CommandResult result = context.commands().waitFor(commandId, instanceId, POLL);
-        state.put("endUtc", TimeWindow.format(context.clock().instant()));
+        String endUtc = TimeWindow.format(context.clock().instant());
 
         List<String> lines = result.output().isEmpty() ? List.of() : List.of(result.output().split("\n"));
         String runFolder = lastMarkerValue(lines, FOLDER_MARKER);
         String runExit = lastMarkerValue(lines, EXIT_MARKER);
-        state.put("runFolder", runFolder);
+        Map<String, String> ended = new LinkedHashMap<>();
+        ended.put("endUtc", endUtc);
+        ended.put("runFolder", runFolder);
+        state.putAll(ended);
         context.console().say("SSM status " + result.status() + ", remote-run.sh exit "
                 + (runExit.isEmpty() ? "unknown" : runExit) + ", report folder '" + runFolder + "'");
         for (String line : lines.subList(Math.max(0, lines.size() - OUTPUT_LINES_SHOWN), lines.size())) {

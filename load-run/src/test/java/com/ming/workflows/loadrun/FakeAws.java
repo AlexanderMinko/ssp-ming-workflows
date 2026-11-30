@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.ming.workflows.common.AwsClients;
+import com.ming.workflows.common.CallerIdentity;
 import com.ming.workflows.common.Console;
 import com.ming.workflows.common.Environment;
 import com.ming.workflows.common.SsmCommands;
@@ -161,8 +162,9 @@ final class FakeAws {
         SsmCommands commands = new SsmCommands(ssm, sleeps::add);
         Console console = new Console("load-run", new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
-        return new LoadRunContext(new Environment(variables), clients, new ReportsBucket(sts), state, commands,
-                console, Clock.fixed(NOW, ZoneOffset.UTC));
+        CallerIdentity identity = new CallerIdentity(sts);
+        return new LoadRunContext(new Environment(variables), clients, identity, new ReportsBucket(identity), state,
+                commands, console, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     /** A valid form for workflow {@code load-run-x7k2p}, plus {@code extra} on top. */

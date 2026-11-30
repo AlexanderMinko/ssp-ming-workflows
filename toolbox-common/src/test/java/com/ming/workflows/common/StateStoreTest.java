@@ -6,12 +6,15 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -52,6 +55,32 @@ class StateStoreTest {
         try (var stream = bodyCaptor.getValue().contentStreamProvider().newStream()) {
             return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
         }
+    }
+
+    @Test
+    void readsTheFileOnceThenServesAndUpdatesTheCopy() throws Exception {
+        stored("instanceId=i-1\nbaseUrl=http://d.elb\n");
+
+        assertEquals("i-1", store.get("instanceId"));
+        assertEquals("http://d.elb", store.get("baseUrl"));
+        store.put("startUtc", "2026-11-30T10:00:00Z");
+        assertEquals("2026-11-30T10:00:00Z", store.get("startUtc"));
+
+        verify(s3, times(1)).getObjectAsBytes(any(GetObjectRequest.class));
+        assertEquals("instanceId=i-1\nbaseUrl=http://d.elb\nstartUtc=2026-11-30T10:00:00Z\n", writtenBody());
+    }
+
+    @Test
+    void putAllReplacesEachNameInOrderWithOneWrite() throws Exception {
+        stored("endUtc=old\ninstanceId=i-1\nrunFolder=old\n");
+        Map<String, String> values = new LinkedHashMap<>();
+        values.put("endUtc", "2026-11-30T10:05:00Z");
+        values.put("runFolder", "exchangeloadsimulation-1");
+
+        store.putAll(values);
+
+        assertEquals("instanceId=i-1\nendUtc=2026-11-30T10:05:00Z\nrunFolder=exchangeloadsimulation-1\n",
+                writtenBody());
     }
 
     @Test

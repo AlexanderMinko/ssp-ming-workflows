@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.ming.workflows.common.CallerIdentity;
 import org.junit.jupiter.api.Test;
 import software.amazon.awssdk.services.sts.StsClient;
 import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
@@ -18,7 +19,7 @@ class ReportsBucketTest {
         when(sts.getCallerIdentity(any(GetCallerIdentityRequest.class)))
                 .thenReturn(GetCallerIdentityResponse.builder().account("123").build());
 
-        assertEquals("eks-dev-load-reports-123", new ReportsBucket(sts).name());
+        assertEquals("eks-dev-load-reports-123", new ReportsBucket(new CallerIdentity(sts)).name());
     }
 
     @Test

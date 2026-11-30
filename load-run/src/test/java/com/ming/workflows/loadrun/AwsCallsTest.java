@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 
 import com.ming.workflows.common.AwsClients;
+import com.ming.workflows.common.CallerIdentity;
 import com.ming.workflows.common.Console;
 import com.ming.workflows.common.Environment;
 import com.ming.workflows.common.SsmCommands;
@@ -45,7 +46,8 @@ import software.amazon.awssdk.services.sts.model.GetCallerIdentityResponse;
 /**
  * Characterization: every AWS call each step makes, in order, for its main paths. The state store is wired as
  * {@link LoadRunContext#create} wires it (bucket from STS, key from {@code WORKFLOW_NAME}, both on first use), so the
- * STS calls show. A refactor that adds, drops or reorders a call turns these red.
+ * STS calls show. A refactor that adds, drops or reorders a call turns these red. Since 30/11/2026 each step makes one
+ * STS call and reads the state file once (the duplicates were removed on purpose).
  */
 class AwsCallsTest {
 
@@ -82,12 +84,13 @@ class AwsCallsTest {
     private LoadRunContext context(Map<String, String> variables) {
         Environment environment = new Environment(variables);
         AwsClients clients = new AwsClients(aws.ssm, aws.ec2, aws.s3, aws.elb, aws.cloudWatch, aws.sts);
-        ReportsBucket reports = new ReportsBucket(clients.sts());
+        CallerIdentity identity = new CallerIdentity(clients.sts());
+        ReportsBucket reports = new ReportsBucket(identity);
         StateStore state = new StateStore(clients.s3(), reports::name,
                 () -> ReportsBucket.stateKey(environment.required("WORKFLOW_NAME")));
         Console console = new Console("load-run", new PrintStream(aws.out, true, StandardCharsets.UTF_8),
                 new PrintStream(aws.err, true, StandardCharsets.UTF_8));
-        return new LoadRunContext(environment, clients, reports, state,
+        return new LoadRunContext(environment, clients, identity, reports, state,
                 new SsmCommands(clients.ssm(), aws.sleeps::add), console, Clock.fixed(FakeAws.NOW, ZoneOffset.UTC));
     }
 
@@ -128,8 +131,6 @@ class AwsCallsTest {
                         + "executionTimeout=[60]))",
                 "SsmClient.getCommandInvocation(GetCommandInvocationRequest(CommandId=c-busy, InstanceId=i-1))",
                 ALBS,
-                STS, GET_STATE, PUT_STATE,
-                GET_STATE, PUT_STATE,
                 GET_STATE, PUT_STATE), calls());
     }
 
@@ -144,15 +145,13 @@ class AwsCallsTest {
         String poll = "SsmClient.getCommandInvocation(GetCommandInvocationRequest(CommandId=c-1, InstanceId=i-1))";
         assertEquals(List.of(
                 STS, GET_STATE,
-                GET_STATE,
-                GET_STATE, PUT_STATE,
-                GET_STATE, PUT_STATE,
+                PUT_STATE,
+                PUT_STATE,
                 "SsmClient.sendCommand(SendCommandRequest(Comment=load-run load-run-x7k2p, InstanceIds=[i-1], "
                         + "executionTimeout=[2580]))",
-                GET_STATE, PUT_STATE,
+                PUT_STATE,
                 poll, poll,
-                GET_STATE, PUT_STATE,
-                GET_STATE, PUT_STATE), calls());
+                PUT_STATE), calls());
     }
 
     @Test
@@ -161,7 +160,7 @@ class AwsCallsTest {
 
         new CancelStep(context(Map.of("WORKFLOW_NAME", "load-run-x7k2p"))).run();
 
-        assertEquals(List.of(STS, GET_STATE, GET_STATE, GET_STATE, GET_STATE), calls());
+        assertEquals(List.of(STS, GET_STATE), calls());
     }
 
     @Test
@@ -175,7 +174,7 @@ class AwsCallsTest {
         new CancelStep(context(Map.of("WORKFLOW_NAME", "load-run-x7k2p"))).run();
 
         assertEquals(List.of(
-                STS, GET_STATE, GET_STATE, GET_STATE, GET_STATE,
+                STS, GET_STATE,
                 "SsmClient.getCommandInvocation(GetCommandInvocationRequest(CommandId=c-1, InstanceId=i-1))",
                 "SsmClient.cancelCommand(CancelCommandRequest(CommandId=c-1, InstanceIds=[i-1]))",
                 "SsmClient.sendCommand(SendCommandRequest(Comment=load-run load-run-x7k2p: stop leftovers, "
@@ -207,9 +206,6 @@ class AwsCallsTest {
         String analysis = ", Key=reports/r1/analysis/";
         assertEquals(List.of(
                 STS, GET_STATE,
-                GET_STATE,
-                GET_STATE,
-                STS,
                 "S3Client.getObjectAsBytes(GetObjectRequest(Bucket=" + BUCKET + ", Key=reports/r1/profile.txt))",
                 ALBS,
                 "CloudWatchClient.getMetricData(GetMetricDataRequest(StartTime=2026-11-30T09:50:00Z, "

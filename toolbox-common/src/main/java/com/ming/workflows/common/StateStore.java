@@ -3,7 +3,9 @@ package com.ming.workflows.common;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -17,9 +19,10 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 
 /**
- * The workflow's state file in S3: {@code name=value} lines, readable with {@code aws s3 cp ... -}. Every call reads
- * the object and writes the whole file back, like {@code state_get}/{@code state_put}/{@code state_drop} in the bash.
- * A missing object reads as empty ({@link #readIfPresent}). Any other S3 failure propagates. The bucket and key may be
+ * The workflow's state file in S3: {@code name=value} lines, readable with {@code aws s3 cp ... -}. The object is read
+ * once, on first use, and kept in memory; every write updates that copy and puts the whole file back (one PUT, no GET).
+ * That holds because one step at a time owns a workflow's state file: Argo runs preflight and run one after the other,
+ * then the exit handler's cancel and collect. A missing object reads as empty ({@link #readIfPresent}). Any other S3 failure propagates. The bucket and key may be
  * given as suppliers: they are resolved once, on the first access, so building a store makes no AWS call. Which bucket
  * and key is the workflow's business (load-run: {@code ReportsBucket}).
  */
@@ -30,6 +33,8 @@ public final class StateStore {
     private final Supplier<String> keySupplier;
     private String bucket;
     private String key;
+    /** The file's lines as last read or written; {@code null} until the first access. */
+    private List<String> lines;
 
     public StateStore(S3Client s3, String bucket, String key) {
         this(s3, () -> bucket, () -> key);
@@ -94,9 +99,16 @@ public final class StateStore {
 
     /** Replaces {@code name}: the old lines go, the new line goes to the end. */
     public void put(String name, String value) {
-        List<String> lines = without(load(), Set.of(name));
-        lines.add(name + "=" + value);
-        save(lines);
+        putAll(Map.of(name, value));
+    }
+
+    /** Replaces each name, as {@link #put} does, in the map's order, with one write. */
+    public void putAll(Map<String, String> values) {
+        List<String> updated = without(load(), values.keySet());
+        for (Map.Entry<String, String> entry : values.entrySet()) {
+            updated.add(entry.getKey() + "=" + entry.getValue());
+        }
+        save(updated);
     }
 
     /** Removes every line of the given names (a retried run must not inherit the last attempt's values). */
@@ -111,19 +123,23 @@ public final class StateStore {
         }
     }
 
+    /** The file's lines; read from S3 only the first time. */
     private List<String> load() {
-        resolve();
-        String content = readIfPresent(s3, bucket, key).orElse("");
-        List<String> lines = new ArrayList<>();
-        for (String line : content.split("\n")) {
-            if (!line.isEmpty()) {
-                lines.add(line);
+        if (lines == null) {
+            resolve();
+            String content = readIfPresent(s3, bucket, key).orElse("");
+            List<String> read = new ArrayList<>();
+            for (String line : content.split("\n")) {
+                if (!line.isEmpty()) {
+                    read.add(line);
+                }
             }
+            lines = read;
         }
         return lines;
     }
 
-    private static List<String> without(List<String> lines, Set<String> names) {
+    private static List<String> without(List<String> lines, Collection<String> names) {
         List<String> kept = new ArrayList<>();
         for (String line : lines) {
             int separator = line.indexOf('=');
@@ -135,13 +151,14 @@ public final class StateStore {
         return kept;
     }
 
-    private void save(List<String> lines) {
+    private void save(List<String> updated) {
         resolve();
         StringBuilder content = new StringBuilder();
-        for (String line : lines) {
+        for (String line : updated) {
             content.append(line).append('\n');
         }
         s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType("text/plain").build(),
                 RequestBody.fromString(content.toString(), StandardCharsets.UTF_8));
+        lines = updated;
     }
 }

@@ -1,7 +1,6 @@
 package com.ming.workflows.loadrun;
 
-import software.amazon.awssdk.services.sts.StsClient;
-import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
+import com.ming.workflows.common.CallerIdentity;
 
 /**
  * The account's load-run reports bucket, {@code eks-dev-load-reports-<account id>} (ssp-ming-exchange-terraform
@@ -13,15 +12,15 @@ public final class ReportsBucket {
     private static final String NAME_PREFIX = "eks-dev-load-reports-";
     private static final String REPORTS = "reports/";
 
-    private final StsClient sts;
+    private final CallerIdentity identity;
 
-    public ReportsBucket(StsClient sts) {
-        this.sts = sts;
+    public ReportsBucket(CallerIdentity identity) {
+        this.identity = identity;
     }
 
-    /** The bucket of the caller's account: one STS call. */
+    /** The bucket of the caller's account (the identity's one STS call). */
     public String name() {
-        return NAME_PREFIX + sts.getCallerIdentity(GetCallerIdentityRequest.builder().build()).account();
+        return NAME_PREFIX + identity.account();
     }
 
     /** The workflow's state file: {@code name=value} lines that the steps hand to each other. */
