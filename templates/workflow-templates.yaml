@@ -1,0 +1,11 @@
+{{- /*
+Every workflows/<folder>/workflow.yaml, emitted as is.
+
+The file is read with .Files.Get, not rendered as a template: Helm and Argo Workflows both use {{ }}, and Helm would
+try to evaluate Argo's {{workflow.parameters.rps}}. .Files.Get returns the text unevaluated, so each workflow.yaml
+stays plain Argo YAML that also works with `kubectl apply -f` or `argo template create`.
+*/ -}}
+{{- range $path, $_ := .Files.Glob "workflows/*/workflow.yaml" }}
+---
+{{ $.Files.Get $path }}
+{{- end }}

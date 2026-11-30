@@ -1,0 +1,5 @@
+apiVersion: v2
+name: ssp-ming-workflows
+description: Argo Workflows content for the SSP pet project — WorkflowTemplates and their step scripts as ConfigMaps
+type: application
+version: 0.1.0

@@ -1,0 +1,225 @@
+# load-run — start an EKS load run from the Argo Workflows UI (added 29/11/2026; in this repo since 29/11/2026).
+# Design: docs/superpowers/specs/2026-11-29-load-run-workflow-design.md in this repo (ssp-ming-workflows).
+#
+# Submit it from the UI (localhost:12746 through ssp-ming-mcp/scripts/eks-port-forward.sh): the form below takes the
+# same values as ssp-ming-publishers' scripts/run.sh. Empty optional fields mean "LoadProfile.scala decides".
+#
+#   main (DAG):    preflight ──► run
+#   exit handler:  cancel-if-running ──► collect      (runs after success, failure AND Stop)
+#
+# Why collect is in the exit handler: after Stop, Argo starts no further DAG tasks, but it still runs the exit handler.
+# Use Stop, not Terminate: Terminate skips the exit handler. Load still ends then, at the latest after
+# rampSeconds + steadySeconds + 15 min (remote-run.sh's timeout on the instance).
+#
+# The scripts are in scripts/ next to this file; the chart renders them into ConfigMap load-run-scripts, mounted at
+# /steps. Form values reach them only as environment variables.
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: load-run
+  annotations:
+    # The WorkflowTemplate CRD comes from the chart's PreSync hook Job; on the first sync it doesn't exist at dry-run time.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    workflows.argoproj.io/description: >-
+      Gatling on the EC2 load generator (ssp-ming-publishers scripts/run.sh through SSM), then the ALB's and the
+      cluster's view of the run into s3://eks-dev-load-reports-<account>/reports/<run-folder>/analysis/.
+spec:
+  entrypoint: main
+  onExit: exit-handler
+  serviceAccountName: load-run  # Pod Identity → IAM role eks-dev-load-run-workflow (infra repo platform/06-argo-workflows.tf)
+  synchronization:
+    mutexes:
+      - name: load-run  # one run at a time; preflight also refuses while a manual run is going on the instance
+  ttlStrategy:
+    secondsAfterCompletion: 604800  # finished workflows disappear after 7 days
+  podGC:
+    strategy: OnPodSuccess  # failed pods stay, so their logs can be read
+  volumes:
+    - name: steps
+      configMap:
+        name: load-run-scripts  # rendered by templates/scripts-configmaps.yaml from scripts/
+  arguments:
+    parameters:
+      - name: baseUrl
+        value: ""
+        description: Exchange URL, e.g. http://<alb-dns>. Empty = the shared ALB (k8s-edge-shared*), looked up at preflight.
+      - name: rps
+        description: Requests per second at the end of the ramp (run.sh argument 2). Required.
+      - name: rampSeconds
+        description: Length of the linear ramp in seconds; 0 skips the ramp (run.sh argument 3). Required.
+      - name: steadySeconds
+        description: Length of the steady state in seconds (run.sh argument 4). Required.
+      - name: rpsMin
+        value: ""
+        description: Steady state as random levels between rpsMin and rpsMax. Give both or neither. Empty = LoadProfile decides.
+      - name: rpsMax
+        value: ""
+        description: Upper bound of the random levels. Give both or neither. Empty = LoadProfile decides.
+      - name: blockSeconds
+        value: ""
+        description: Random levels only, length of each level in seconds (BLOCK_SECONDS). Empty = LoadProfile decides.
+      - name: seed
+        value: ""
+        description: Random levels only, the Random seed; the same seed gives the same staircase (SEED). Empty = LoadProfile decides.
+      - name: gitRef
+        value: main
+        description: Branch or tag of ssp-ming-publishers to run, checked out in the instance's ~/load-run clone.
+  templates:
+    - name: main
+      dag:
+        tasks:
+          - name: preflight
+            template: preflight
+          - name: run
+            template: run
+            depends: preflight.Succeeded
+
+    - name: exit-handler
+      steps:
+        - - name: cancel-if-running
+            template: cancel-if-running
+            continueOn:  # collect anyway
+              failed: true
+              error: true
+        - - name: collect
+            template: collect
+
+    - name: preflight
+      activeDeadlineSeconds: 600  # a hung SSM call must not hold the load-run mutex
+      container:
+        image: alpine:3.22.2
+        command:
+          - sh
+          - -c
+          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
+        args:
+          - step-preflight.sh
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: BASE_URL
+            value: "{{workflow.parameters.baseUrl}}"
+          - name: RPS
+            value: "{{workflow.parameters.rps}}"
+          - name: RAMP_SECONDS
+            value: "{{workflow.parameters.rampSeconds}}"
+          - name: STEADY_SECONDS
+            value: "{{workflow.parameters.steadySeconds}}"
+          - name: RPS_MIN
+            value: "{{workflow.parameters.rpsMin}}"
+          - name: RPS_MAX
+            value: "{{workflow.parameters.rpsMax}}"
+          - name: BLOCK_SECONDS
+            value: "{{workflow.parameters.blockSeconds}}"
+          - name: SEED
+            value: "{{workflow.parameters.seed}}"
+          - name: GIT_REF
+            value: "{{workflow.parameters.gitRef}}"
+        volumeMounts:
+          - name: steps
+            mountPath: /steps
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 384Mi
+
+    - name: run
+      # Above remote-run.sh's own timeout (ramp + steady + 15 min) and SSM's (+ 30 min), so the instance ends the run
+      # first and this step can still record the result.
+      activeDeadlineSeconds: "{{=asInt(workflow.parameters.rampSeconds) + asInt(workflow.parameters.steadySeconds) + 2700}}"
+      container:
+        image: alpine:3.22.2
+        command:
+          - sh
+          - -c
+          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
+        args:
+          - step-run.sh
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: BASE_URL
+            value: "{{workflow.parameters.baseUrl}}"
+          - name: RPS
+            value: "{{workflow.parameters.rps}}"
+          - name: RAMP_SECONDS
+            value: "{{workflow.parameters.rampSeconds}}"
+          - name: STEADY_SECONDS
+            value: "{{workflow.parameters.steadySeconds}}"
+          - name: RPS_MIN
+            value: "{{workflow.parameters.rpsMin}}"
+          - name: RPS_MAX
+            value: "{{workflow.parameters.rpsMax}}"
+          - name: BLOCK_SECONDS
+            value: "{{workflow.parameters.blockSeconds}}"
+          - name: SEED
+            value: "{{workflow.parameters.seed}}"
+          - name: GIT_REF
+            value: "{{workflow.parameters.gitRef}}"
+        volumeMounts:
+          - name: steps
+            mountPath: /steps
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 384Mi
+
+    - name: cancel-if-running
+      activeDeadlineSeconds: 600
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError
+      container:
+        image: alpine:3.22.2
+        command:
+          - sh
+          - -c
+          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
+        args:
+          - step-cancel.sh
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+        volumeMounts:
+          - name: steps
+            mountPath: /steps
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 384Mi
+
+    - name: collect
+      activeDeadlineSeconds: 1800
+      retryStrategy:
+        limit: 2
+        retryPolicy: OnError  # pod-level errors (eviction, image pull, apk mirror), not a failed script
+      container:
+        image: alpine:3.22.2
+        command:
+          - sh
+          - -c
+          - apk add --no-cache bash aws-cli jq git curl coreutils util-linux-misc >/dev/null && exec bash "/steps/$0"
+        args:
+          - step-collect.sh
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: WORKFLOW_STATUS
+            value: "{{workflow.status}}"
+          - name: VM_URL
+            value: http://vmsingle-vm.monitoring:8428
+        volumeMounts:
+          - name: steps
+            mountPath: /steps
+        resources:
+          requests:
+            cpu: 10m
+            memory: 128Mi
+          limits:
+            memory: 384Mi

@@ -1,0 +1,3 @@
+# Empty on purpose: the chart has nothing to configure yet. Every WorkflowTemplate is emitted as written in
+# workflows/<name>/workflow.yaml, and every scripts/ folder becomes a ConfigMap.
+# The planned toolbox-image version will add image.* here.

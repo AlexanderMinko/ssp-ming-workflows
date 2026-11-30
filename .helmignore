@@ -1,0 +1,8 @@
+# Only Chart.yaml, values.yaml, templates/ and workflows/ belong in the chart.
+# A leading / anchors a pattern to the repo root. Without it, scripts/ would also drop workflows/<name>/scripts/.
+.git/
+.gitignore
+.DS_Store
+*.md
+/docs/
+/scripts/
