@@ -1,8 +1,24 @@
-# Only Chart.yaml, values.yaml, templates/ and workflows/ belong in the chart.
-# A leading / anchors a pattern to the repo root. Without it, scripts/ would also drop workflows/<name>/scripts/.
+# Only Chart.yaml, values.yaml, templates/ and workflows/*/workflow.yaml belong in the chart.
+# A leading / anchors a pattern to the repo root. Without it, scripts/ would also drop any workflows/<name>/scripts/.
 .git/
 .gitignore
 .DS_Store
 *.md
 /docs/
 /scripts/
+# The Java toolbox and its image: built by CI into ECR, never part of the chart.
+/toolbox-common/
+/load-run/
+/toolbox-app/
+pom.xml
+mvnw
+mvnw.cmd
+.mvn/
+Dockerfile
+.dockerignore
+.github/
+# Unanchored on purpose: no Maven output anywhere (the shaded jar in toolbox-app/target/ is about 48 MB).
+target/
+# Local tooling, not chart content.
+.idea/
+.superpowers/

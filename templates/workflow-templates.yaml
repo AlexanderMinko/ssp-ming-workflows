@@ -1,11 +1,15 @@
 {{- /*
-Every workflows/<folder>/workflow.yaml, emitted as is.
+Every workflows/<folder>/workflow.yaml, emitted as is apart from the image.
 
 The file is read with .Files.Get, not rendered as a template: Helm and Argo Workflows both use {{ }}, and Helm would
 try to evaluate Argo's {{workflow.parameters.rps}}. .Files.Get returns the text unevaluated, so each workflow.yaml
-stays plain Argo YAML that also works with `kubectl apply -f` or `argo template create`.
+stays plain Argo YAML.
+
+${TOOLBOX_IMAGE} is a plain-text placeholder, neither Helm nor Argo syntax: `replace` swaps it for
+<image.repository>:<image.tag>. `required` fails the render when image.tag is empty, so the template and the image
+always come from the pin CI writes into the helm repo.
 */ -}}
 {{- range $path, $_ := .Files.Glob "workflows/*/workflow.yaml" }}
 ---
-{{ $.Files.Get $path }}
+{{ $.Files.Get $path | replace "${TOOLBOX_IMAGE}" (printf "%s:%s" $.Values.image.repository (required "image.tag is required: CI pins it in the helm repo's argo-workflow-templates app" $.Values.image.tag)) }}
 {{- end }}

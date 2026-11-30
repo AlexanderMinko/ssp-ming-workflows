@@ -1,2 +1,5 @@
 *.tgz
 .DS_Store
+target/
+.superpowers/
+.idea/

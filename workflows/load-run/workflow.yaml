@@ -11,8 +11,9 @@
 # Use Stop, not Terminate: Terminate skips the exit handler. Load still ends then, at the latest after
 # rampSeconds + steadySeconds + 15 min (remote-run.sh's timeout on the instance).
 #
-# The scripts are in scripts/ next to this file; the chart renders them into ConfigMap load-run-scripts, mounted at
-# /steps. Form values reach them only as environment variables.
+# The steps are Java in this repo's load-run/ module, run from the toolbox image as
+# `java -jar /app/toolbox.jar load-run <step>`. The chart (templates/workflow-templates.yaml) replaces each step's image
+# placeholder with the image CI pinned for this commit. Form values reach the steps only as environment variables.
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
@@ -34,10 +35,6 @@ spec:
     secondsAfterCompletion: 604800  # finished workflows disappear after 7 days
   podGC:
     strategy: OnPodSuccess  # failed pods stay, so their logs can be read
-  volumes:
-    - name: steps
-      configMap:
-        name: load-run-scripts  # rendered by templates/scripts-configmaps.yaml from scripts/
   arguments:
     parameters:
       - name: baseUrl
@@ -87,13 +84,9 @@ spec:
     - name: preflight
       activeDeadlineSeconds: 600  # a hung SSM call must not hold the load-run mutex
       container:
-        image: alpine:3.22.2
-        command:
-          - sh
-          - -c
-          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
-        args:
-          - step-preflight.sh
+        image: ${TOOLBOX_IMAGE}
+        command: [java, -jar, /app/toolbox.jar]
+        args: [load-run, preflight]
         env:
           - name: WORKFLOW_NAME
             value: "{{workflow.name}}"
@@ -115,9 +108,6 @@ spec:
             value: "{{workflow.parameters.seed}}"
           - name: GIT_REF
             value: "{{workflow.parameters.gitRef}}"
-        volumeMounts:
-          - name: steps
-            mountPath: /steps
         resources:
           requests:
             cpu: 10m
@@ -130,13 +120,9 @@ spec:
       # first and this step can still record the result.
       activeDeadlineSeconds: "{{=asInt(workflow.parameters.rampSeconds) + asInt(workflow.parameters.steadySeconds) + 2700}}"
       container:
-        image: alpine:3.22.2
-        command:
-          - sh
-          - -c
-          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
-        args:
-          - step-run.sh
+        image: ${TOOLBOX_IMAGE}
+        command: [java, -jar, /app/toolbox.jar]
+        args: [load-run, run]
         env:
           - name: WORKFLOW_NAME
             value: "{{workflow.name}}"
@@ -158,9 +144,6 @@ spec:
             value: "{{workflow.parameters.seed}}"
           - name: GIT_REF
             value: "{{workflow.parameters.gitRef}}"
-        volumeMounts:
-          - name: steps
-            mountPath: /steps
         resources:
           requests:
             cpu: 10m
@@ -174,19 +157,12 @@ spec:
         limit: 2
         retryPolicy: OnError
       container:
-        image: alpine:3.22.2
-        command:
-          - sh
-          - -c
-          - apk add --no-cache bash aws-cli jq git curl coreutils >/dev/null && exec bash "/steps/$0"
-        args:
-          - step-cancel.sh
+        image: ${TOOLBOX_IMAGE}
+        command: [java, -jar, /app/toolbox.jar]
+        args: [load-run, cancel]
         env:
           - name: WORKFLOW_NAME
             value: "{{workflow.name}}"
-        volumeMounts:
-          - name: steps
-            mountPath: /steps
         resources:
           requests:
             cpu: 10m
@@ -198,15 +174,11 @@ spec:
       activeDeadlineSeconds: 1800
       retryStrategy:
         limit: 2
-        retryPolicy: OnError  # pod-level errors (eviction, image pull, apk mirror), not a failed script
+        retryPolicy: OnError  # pod-level errors (eviction, image pull), not a failed step
       container:
-        image: alpine:3.22.2
-        command:
-          - sh
-          - -c
-          - apk add --no-cache bash aws-cli jq git curl coreutils util-linux-misc >/dev/null && exec bash "/steps/$0"
-        args:
-          - step-collect.sh
+        image: ${TOOLBOX_IMAGE}
+        command: [java, -jar, /app/toolbox.jar]
+        args: [load-run, collect]
         env:
           - name: WORKFLOW_NAME
             value: "{{workflow.name}}"
@@ -214,9 +186,6 @@ spec:
             value: "{{workflow.status}}"
           - name: VM_URL
             value: http://vmsingle-vm.monitoring:8428
-        volumeMounts:
-          - name: steps
-            mountPath: /steps
         resources:
           requests:
             cpu: 10m

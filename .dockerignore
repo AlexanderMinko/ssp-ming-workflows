@@ -1,0 +1,9 @@
+# Only the poms, the wrapper and the module sources go into the build. Docker anchors a pattern at the context root,
+# so target/ alone would still send toolbox-app/target/ (the 48 MB jar): **/target/ covers every module.
+target/
+**/target/
+.git/
+docs/
+workflows/
+templates/
+scripts/

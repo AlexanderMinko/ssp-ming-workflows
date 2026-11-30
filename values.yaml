@@ -1,3 +1,7 @@
-# Empty on purpose: the chart has nothing to configure yet. Every WorkflowTemplate is emitted as written in
-# workflows/<name>/workflow.yaml, and every scripts/ folder becomes a ConfigMap.
-# The planned toolbox-image version will add image.* here.
+# The toolbox image every WorkflowTemplate step runs. templates/workflow-templates.yaml replaces ${TOOLBOX_IMAGE} in
+# each workflows/<name>/workflow.yaml with <repository>:<tag>.
+image:
+  repository: 140023370575.dkr.ecr.eu-central-1.amazonaws.com/eks-dev/workflows-toolbox
+  # Empty on purpose: CI pins it in the helm repo's argo-workflow-templates app (helm parameter image.tag), together
+  # with this repo's commit SHA. A render without it fails, so a missing pin can't deploy "<repository>:" or latest.
+  tag: ""

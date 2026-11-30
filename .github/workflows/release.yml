@@ -1,0 +1,107 @@
+# .github/workflows/release.yml
+# Build the workflows toolbox image, push it to ECR, then pin this commit and the new tag in the helm repo so Argo CD
+# deploys both together. Same shape as ssp-ming-bidders/.github/workflows/release.yml. Auth is OIDC: no AWS keys in
+# GitHub.
+#
+#   git push origin main  →  build+push eks-dev/workflows-toolbox:0.0.<run_number>  →  in ssp-ming-exchange-helm,
+#   argocd/apps/argo-workflow-templates.yaml gets targetRevision = this commit's SHA and helm parameter image.tag  →
+#   Argo CD app `argo-workflow-templates` syncs the WorkflowTemplates from that commit, running that image.
+#
+# Pinning the SHA (not `main`) keeps the templates and the image from the same commit: a later push to main changes
+# nothing in the cluster until its own image is in ECR and its own bump lands.
+#
+# Needs, before the first run:
+#   - ECR repo eks-dev/workflows-toolbox (IMMUTABLE), and the GitHub OIDC role trusting this repo with ecr push on
+#     that repo (ssp-ming-exchange-terraform/infra/07-ecr.tf, 08-github-oidc.tf, 00-variables.tf github_repos).
+#   - Repo VARIABLE AWS_ROLE_ARN = terraform output github_actions_role_arn.
+#   - Repo SECRET CONFIG_REPO_DEPLOY_KEY = private half of this repo's OWN deploy key; the public half is a
+#     write-enabled Deploy Key on AlexanderMinko/ssp-ming-exchange-helm (one key per app repo).
+
+name: release
+
+on:
+  push:
+    branches:
+      - main # every push to main releases. The IAM trust must allow refs/heads/main.
+  # "Run workflow" button / `gh workflow run`. The chosen ref becomes the OIDC sub, so only main / v* pass.
+  # Also the way back after a cluster teardown: `infra` destroy deletes the ECR images, so the pinned tag is gone.
+  workflow_dispatch:
+
+# Never run two releases for the same ref at once.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+# id-token:write lets the job mint the GitHub OIDC JWT; contents:read is for checkout. Nothing else.
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: eu-central-1
+  ECR_REPOSITORY: eks-dev/workflows-toolbox # own repo: each CI counts 0.0.<run> separately, and the repos are IMMUTABLE
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Exchanges the OIDC token for ~1 h AWS credentials (AssumeRoleWithWebIdentity).
+      # AWS_ROLE_ARN is a repo VARIABLE: Settings → Secrets and variables → Actions → Variables.
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      # The Dockerfile's build stage uses `FROM --platform=$BUILDPLATFORM`, which only BuildKit fills in.
+      # buildx is the BuildKit front end; this action creates a builder for it.
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 0.0.<run_number>: this workflow's own counter. The Dockerfile runs the Maven tests: a red test stops the image.
+      # The nodes are t3.large (amd64), so the image is linux/amd64 only. --push sends it straight from the builder.
+      - name: Build and push image
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          VERSION: 0.0.${{ github.run_number }}
+        run: |
+          IMAGE="$REGISTRY/$ECR_REPOSITORY:$VERSION"
+          echo "Building $IMAGE"
+          docker buildx build --platform linux/amd64 -t "$IMAGE" --push .
+          echo "::notice title=Pushed::$IMAGE"
+
+  # After the image is in ECR, pin this commit and its tag in the config repo; Argo CD picks up the commit.
+  bump-config:
+    needs: build-push
+    runs-on: ubuntu-latest
+    steps:
+      # GITHUB_TOKEN can't reach another repo, so check out the helm repo with this repo's deploy key.
+      # The key stays configured for the git push below (persist-credentials defaults to true).
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+        with:
+          repository: AlexanderMinko/ssp-ming-exchange-helm
+          ssh-key: ${{ secrets.CONFIG_REPO_DEPLOY_KEY }}
+
+      # yq is mikefarah/yq v4, preinstalled on ubuntu-latest (the bidders' workflow relies on it too).
+      # The exchange's and the bidders' workflows push to the same repo. If one lands first, rebase onto it and retry
+      # once.
+      - name: Pin the workflows commit and image tag, and commit
+        env:
+          VERSION: 0.0.${{ github.run_number }} # same value the build job used
+          SOURCE_SHA: ${{ github.sha }} # the commit the image was built from
+        run: |
+          yq -i '.spec.source.targetRevision = strenv(SOURCE_SHA)
+               | .spec.source.helm.parameters = [{"name": "image.tag", "value": strenv(VERSION)}]' argocd/apps/argo-workflow-templates.yaml
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add argocd/apps/argo-workflow-templates.yaml
+          git commit -m "deploy: workflows-toolbox ${VERSION}" || { echo "nothing to commit"; exit 0; }
+          git push || { git pull --rebase && git push; }

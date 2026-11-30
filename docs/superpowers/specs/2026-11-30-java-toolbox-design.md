@@ -1,6 +1,6 @@
 # Java toolbox image for ssp-ming-workflows — design
 
-Date: 30/11/2026. Status: draft for the owner's review. Replaces the ConfigMap version
+Date: 30/11/2026. Status: approved 30/11/2026, implemented. Replaces the ConfigMap version
 (`2026-11-29-argo-workflows-repo-design.md`), which is built but was never pushed or deployed. The load-run workflow's
 behaviour stays as designed in `2026-11-29-load-run-workflow-design.md`.
 
