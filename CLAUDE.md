@@ -90,6 +90,9 @@ Expected: no output and exit 0. `-q` hides the surefire summary, so a failure is
 
 - The tests cover the form cases, the remote-script golden test, the window rule, the state store (fake S3), the SSM
   polling loop, cancel's three paths, the ALB table and each collect file from recorded responses.
+- `AwsCallsTest` pins every AWS call each step makes, in order (`CallLedger` reads Mockito's record of the calls on the
+  six SDK mocks). A change that adds, drops or reorders a call turns it red: update its expected list on purpose and
+  say why in the commit.
 - `AnalysisFilesLocalIT` writes the seven collect files from a real VictoriaMetrics, for a `diff -r` against
   `collect.sh`'s output for the same window. It runs only when `-Dlocal.vm.url` is set, and writes to
   `load-run/target/local-collect/`. **It has never run against a real VictoriaMetrics yet** (the owner's open check).
