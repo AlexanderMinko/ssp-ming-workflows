@@ -21,10 +21,21 @@ public record LoadRunForm(String baseUrl, int rps, int rampSeconds, int steadySe
 
     private static final Pattern REF_PATTERN = Pattern.compile("^[A-Za-z0-9._][A-Za-z0-9._/-]*$");
 
-    private static final List<String> REQUIRED_NUMBERS = List.of("RPS", "RAMP_SECONDS", "STEADY_SECONDS");
+    // The form's environment variables, one per workflow.yaml parameter.
+    static final String BASE_URL = "BASE_URL";
+    static final String RPS = "RPS";
+    static final String RAMP_SECONDS = "RAMP_SECONDS";
+    static final String STEADY_SECONDS = "STEADY_SECONDS";
+    static final String RPS_MIN = "RPS_MIN";
+    static final String RPS_MAX = "RPS_MAX";
+    static final String BLOCK_SECONDS = "BLOCK_SECONDS";
+    static final String SEED = "SEED";
+    static final String GIT_REF = "GIT_REF";
+
+    private static final List<String> REQUIRED_NUMBERS = List.of(RPS, RAMP_SECONDS, STEADY_SECONDS);
 
     private static final List<String> ALL_NUMBERS =
-            List.of("RPS", "RAMP_SECONDS", "STEADY_SECONDS", "RPS_MIN", "RPS_MAX", "BLOCK_SECONDS", "SEED");
+            List.of(RPS, RAMP_SECONDS, STEADY_SECONDS, RPS_MIN, RPS_MAX, BLOCK_SECONDS, SEED);
 
     /** Reads and validates the form; throws {@link StepFailure} with the first problem found. */
     public static LoadRunForm from(Environment environment) {
@@ -37,22 +48,22 @@ public record LoadRunForm(String baseUrl, int rps, int rampSeconds, int steadySe
                 throw new StepFailure(name + " '" + value + "' is not a whole number without leading zeros");
             }
         }
-        String rpsMin = environment.optional("RPS_MIN");
-        String rpsMax = environment.optional("RPS_MAX");
+        String rpsMin = environment.optional(RPS_MIN);
+        String rpsMax = environment.optional(RPS_MAX);
         if (rpsMin.isEmpty() != rpsMax.isEmpty()) {
             throw new StepFailure("rpsMin and rpsMax come together: give both or neither");
         }
-        String baseUrl = environment.optional("BASE_URL");
+        String baseUrl = environment.optional(BASE_URL);
         if (!baseUrl.isEmpty() && !URL_PATTERN.matcher(baseUrl).matches()) {
             throw new StepFailure("baseUrl '" + baseUrl + "' is not a plain http(s) URL");
         }
-        String gitRef = environment.optional("GIT_REF");
+        String gitRef = environment.optional(GIT_REF);
         if (!REF_PATTERN.matcher(gitRef).matches()) {
             throw new StepFailure("gitRef '" + gitRef + "' is not a branch or tag name");
         }
-        return new LoadRunForm(baseUrl, wholeNumber(environment, "RPS"), wholeNumber(environment, "RAMP_SECONDS"),
-                wholeNumber(environment, "STEADY_SECONDS"), rpsMin, rpsMax, environment.optional("BLOCK_SECONDS"),
-                environment.optional("SEED"), gitRef);
+        return new LoadRunForm(baseUrl, wholeNumber(environment, RPS), wholeNumber(environment, RAMP_SECONDS),
+                wholeNumber(environment, STEADY_SECONDS), rpsMin, rpsMax, environment.optional(BLOCK_SECONDS),
+                environment.optional(SEED), gitRef);
     }
 
     /** A value that already matched NUMBER_PATTERN; only its size can still fail. */

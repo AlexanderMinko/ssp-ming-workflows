@@ -22,6 +22,12 @@ import software.amazon.awssdk.services.s3.model.PutObjectRequest;
  */
 public final class CollectStep implements Step {
 
+    /** VictoriaMetrics' base URL, set in workflow.yaml. */
+    private static final String VM_URL = "VM_URL";
+
+    /** Argo's {@code {{workflow.status}}}: only printed, so the log says why the exit handler ran. */
+    private static final String WORKFLOW_STATUS = "WORKFLOW_STATUS";
+
     private final LoadRunContext context;
     private final VictoriaMetrics.Factory metricsFactory;
     private final AlbMetrics albMetrics;
@@ -34,13 +40,13 @@ public final class CollectStep implements Step {
 
     /** The real wiring: VictoriaMetrics at {@code VM_URL}, the ALB through the context's clients. */
     public static CollectStep create(LoadRunContext context) {
-        return new CollectStep(context, VictoriaMetrics.factory(URI.create(context.environment().required("VM_URL"))),
+        return new CollectStep(context, VictoriaMetrics.factory(URI.create(context.environment().required(VM_URL))),
                 new AlbMetrics(context.clients().elb(), context.clients().cloudWatch()));
     }
 
     @Override
     public void run() throws IOException {
-        String workflowStatus = context.environment().optional("WORKFLOW_STATUS");
+        String workflowStatus = context.environment().optional(WORKFLOW_STATUS);
         RunState run = RunState.read(context.state());
         if (!run.started()) {
             context.console().say("the run never started (workflow status " + workflowStatus

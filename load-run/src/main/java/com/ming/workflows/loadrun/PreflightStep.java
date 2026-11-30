@@ -1,5 +1,6 @@
 package com.ming.workflows.loadrun;
 
+import com.ming.workflows.common.SsmCommands;
 import com.ming.workflows.common.SsmCommands.CommandResult;
 import com.ming.workflows.common.Step;
 import com.ming.workflows.common.StepFailure;
@@ -25,6 +26,9 @@ public final class PreflightStep implements Step {
 
     public static final String INSTANCE_NAME = "eks-dev-load-generator";
 
+    /** SSM's PingStatus of an instance whose agent answers. */
+    private static final String ONLINE = "Online";
+
     private static final long BUSY_CHECK_TIMEOUT_SECONDS = 60;
     private static final Duration BUSY_CHECK_POLL = Duration.ofSeconds(3);
     private static final int BUSY_LINES_SHOWN = 3;
@@ -42,7 +46,7 @@ public final class PreflightStep implements Step {
 
         String instanceId = findInstance();
         String pingStatus = pingStatus(instanceId);
-        if (!"Online".equals(pingStatus)) {
+        if (!ONLINE.equals(pingStatus)) {
             throw new StepFailure("SSM sees " + instanceId + " as '" + pingStatus
                     + "', not Online. Is its SSM Agent running?");
         }
@@ -52,7 +56,7 @@ public final class PreflightStep implements Step {
         String commandId = context.commands().send(instanceId, RemoteScripts.busyCheck(), BUSY_CHECK_TIMEOUT_SECONDS,
                 "load-run preflight: busy check");
         CommandResult busyCheck = context.commands().waitFor(commandId, instanceId, BUSY_CHECK_POLL);
-        if (!"Success".equals(busyCheck.status())) {
+        if (!busyCheck.succeeded()) {
             throw new StepFailure("the busy check on " + instanceId + " ended with " + busyCheck.status());
         }
         if (!busyCheck.output().isBlank()) {
@@ -117,7 +121,7 @@ public final class PreflightStep implements Step {
                         .build())
                 .instanceInformationList();
         if (information.isEmpty() || information.getFirst().pingStatusAsString() == null) {
-            return "None";
+            return SsmCommands.NO_STATUS;
         }
         return information.getFirst().pingStatusAsString();
     }

@@ -1,5 +1,6 @@
 package com.ming.workflows.loadrun;
 
+import com.ming.workflows.common.SsmCommands;
 import com.ming.workflows.common.SsmCommands.CommandResult;
 import com.ming.workflows.common.Step;
 import java.time.Duration;
@@ -38,7 +39,7 @@ public final class CancelStep implements Step {
         // Started, not ended. The command id may be missing if Stop hit between send-command and saving its id.
         if (!commandId.isEmpty()) {
             String reported = context.commands().status(commandId, instanceId);
-            String status = reported == null ? "None" : reported;  // the CLI's text for no status
+            String status = reported == null ? SsmCommands.NO_STATUS : reported;
             if (CANCELLABLE_STATUSES.contains(status)) {
                 context.console().say("cancelling SSM command " + commandId + " (status " + status + ")");
                 context.commands().cancel(commandId, instanceId);

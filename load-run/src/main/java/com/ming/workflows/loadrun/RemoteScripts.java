@@ -14,6 +14,12 @@ public final class RemoteScripts {
 
     public static final String REPO_URL = "https://github.com/AlexanderMinko/ssp-ming-publishers.git";
 
+    /** remote-run.sh's timeout beyond the load's ramp and steady time: 15 min. */
+    private static final long RUN_TIMEOUT_MARGIN_SECONDS = 900;
+
+    /** SSM's limit beyond the load: 30 min, above remote-run.sh's, so remote-run.sh's own timeout fires first. */
+    private static final long SSM_TIMEOUT_MARGIN_SECONDS = 1800;
+
     private RemoteScripts() {
     }
 
@@ -68,11 +74,11 @@ public final class RemoteScripts {
 
     /** remote-run.sh's own timeout: the load always ends. */
     public static long runTimeoutSeconds(LoadRunForm form) {
-        return (long) form.rampSeconds() + form.steadySeconds() + 900;
+        return (long) form.rampSeconds() + form.steadySeconds() + RUN_TIMEOUT_MARGIN_SECONDS;
     }
 
     /** SSM's limit, above remote-run.sh's. */
     public static long executionTimeoutSeconds(LoadRunForm form) {
-        return (long) form.rampSeconds() + form.steadySeconds() + 1800;
+        return (long) form.rampSeconds() + form.steadySeconds() + SSM_TIMEOUT_MARGIN_SECONDS;
     }
 }

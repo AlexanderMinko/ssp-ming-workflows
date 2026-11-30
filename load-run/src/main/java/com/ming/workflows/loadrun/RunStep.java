@@ -19,6 +19,7 @@ public final class RunStep implements Step {
     private static final int OUTPUT_LINES_SHOWN = 20;
     private static final String FOLDER_MARKER = "REMOTE_RUN_FOLDER=";
     private static final String EXIT_MARKER = "REMOTE_RUN_EXIT=";
+    private static final String REMOTE_RUN_SUCCESS = "0";
 
     private final LoadRunContext context;
 
@@ -66,7 +67,7 @@ public final class RunStep implements Step {
             context.console().say(line);
         }
 
-        if (!"Success".equals(result.status()) || !"0".equals(runExit)) {
+        if (!result.succeeded() || !REMOTE_RUN_SUCCESS.equals(runExit)) {
             throw new StepFailure("the run did not succeed; the exit handler still collects its window");
         }
     }

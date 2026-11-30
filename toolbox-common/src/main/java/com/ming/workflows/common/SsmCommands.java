@@ -24,10 +24,19 @@ public final class SsmCommands {
 
     /** The final status of a command invocation and its standard output ("" when there is none). */
     public record CommandResult(String status, String output) {
+
+        public boolean succeeded() {
+            return SUCCESS.equals(status);
+        }
     }
 
+    public static final String SUCCESS = "Success";
+
+    /** What the AWS CLI prints for a missing value; the steps print it the same way. */
+    public static final String NO_STATUS = "None";
+
     static final Set<String> FINAL_STATUSES =
-            Set.of("Success", "Failed", "Cancelled", "TimedOut", "Undeliverable", "Terminated");
+            Set.of(SUCCESS, "Failed", "Cancelled", "TimedOut", "Undeliverable", "Terminated");
     static final int MAX_FAILED_CALLS = 20;
 
     private static final String PENDING = "Pending";
