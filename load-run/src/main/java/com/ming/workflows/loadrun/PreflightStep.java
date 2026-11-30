@@ -72,9 +72,9 @@ public final class PreflightStep implements Step {
         context.console().say("base URL: " + baseUrl);
 
         Map<String, String> values = new LinkedHashMap<>();
-        values.put("instanceId", instanceId);
-        values.put("baseUrl", baseUrl);
-        values.put("gitRef", form.gitRef());
+        values.put(RunState.INSTANCE_ID, instanceId);
+        values.put(RunState.BASE_URL, baseUrl);
+        values.put(RunState.GIT_REF, form.gitRef());
         context.state().putAll(values);
     }
 

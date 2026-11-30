@@ -40,19 +40,17 @@ public final class CollectStep implements Step {
 
     @Override
     public void run() throws IOException {
-        StateStore state = context.state();
         String workflowStatus = context.environment().optional("WORKFLOW_STATUS");
-        String startUtc = state.get("startUtc");
-        if (startUtc.isEmpty()) {
+        RunState run = RunState.read(context.state());
+        if (!run.started()) {
             context.console().say("the run never started (workflow status " + workflowStatus
                     + "); nothing to collect");
             return;
         }
-        String endUtc = state.get("endUtc");
-        if (endUtc.isEmpty()) {
-            endUtc = TimeWindow.format(context.clock().instant());  // stopped mid-run: the window ends now
-        }
-        String runFolder = state.get("runFolder");
+        String startUtc = run.startUtc();
+        // Stopped mid-run: the window ends now.
+        String endUtc = run.ended() ? run.endUtc() : TimeWindow.format(context.clock().instant());
+        String runFolder = run.runFolder();
         TimeWindow given = new TimeWindow(TimeWindow.parseUtc(startUtc), TimeWindow.parseUtc(endUtc));
         TimeWindow queried = given.padded();
         String bucket = context.reports().name();

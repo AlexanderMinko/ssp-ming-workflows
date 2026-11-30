@@ -1,7 +1,6 @@
 package com.ming.workflows.loadrun;
 
 import com.ming.workflows.common.SsmCommands.CommandResult;
-import com.ming.workflows.common.StateStore;
 import com.ming.workflows.common.Step;
 import java.time.Duration;
 import java.util.Set;
@@ -24,17 +23,15 @@ public final class CancelStep implements Step {
 
     @Override
     public void run() {
-        StateStore state = context.state();
-        String startUtc = state.get("startUtc");
-        String endUtc = state.get("endUtc");
-        String commandId = state.get("commandId");
-        String instanceId = state.get("instanceId");
-        if (startUtc.isEmpty()) {
+        RunState run = RunState.read(context.state());
+        String commandId = run.commandId();
+        String instanceId = run.instanceId();
+        if (!run.started()) {
             context.console().say("no run was started; nothing to cancel");
             return;
         }
-        if (!endUtc.isEmpty()) {
-            context.console().say("the run ended at " + endUtc + "; nothing to cancel");
+        if (run.ended()) {
+            context.console().say("the run ended at " + run.endUtc() + "; nothing to cancel");
             return;
         }
 

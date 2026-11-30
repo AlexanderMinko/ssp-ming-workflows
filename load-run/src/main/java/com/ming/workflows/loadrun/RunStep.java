@@ -31,8 +31,9 @@ public final class RunStep implements Step {
         LoadRunForm form = LoadRunForm.from(context.environment());  // cheap, and these values reach a shell
         String workflowName = context.workflowName();
         StateStore state = context.state();
-        String instanceId = state.get("instanceId");
-        String baseUrl = state.get("baseUrl");
+        RunState preflight = RunState.read(state);
+        String instanceId = preflight.instanceId();
+        String baseUrl = preflight.baseUrl();
         if (instanceId.isEmpty() || !LoadRunForm.URL_PATTERN.matcher(baseUrl).matches()) {
             throw new StepFailure("preflight left no instance id or base URL in the state file");
         }
@@ -40,11 +41,12 @@ public final class RunStep implements Step {
         // Every value in the script passed LoadRunForm.from or comes from the state file and was checked above.
         String remoteScript = RemoteScripts.run(form, baseUrl, workflowName);
 
-        state.drop("commandId", "endUtc", "runFolder");  // Argo's Retry reuses the workflow name, so the state file too
-        state.put("startUtc", TimeWindow.format(context.clock().instant()));
+        // Argo's Retry reuses the workflow name, so the state file too: forget the last attempt's end.
+        state.drop(RunState.COMMAND_ID, RunState.END_UTC, RunState.RUN_FOLDER);
+        state.put(RunState.START_UTC, TimeWindow.format(context.clock().instant()));
         String commandId = context.commands().send(instanceId, remoteScript,
                 RemoteScripts.executionTimeoutSeconds(form), "load-run " + workflowName);
-        state.put("commandId", commandId);
+        state.put(RunState.COMMAND_ID, commandId);
         context.console().say("started SSM command " + commandId + " on " + instanceId
                 + "; the full log is ~ec2-user/load-run/logs/" + workflowName + ".log there");
 
@@ -55,8 +57,8 @@ public final class RunStep implements Step {
         String runFolder = lastMarkerValue(lines, FOLDER_MARKER);
         String runExit = lastMarkerValue(lines, EXIT_MARKER);
         Map<String, String> ended = new LinkedHashMap<>();
-        ended.put("endUtc", endUtc);
-        ended.put("runFolder", runFolder);
+        ended.put(RunState.END_UTC, endUtc);
+        ended.put(RunState.RUN_FOLDER, runFolder);
         state.putAll(ended);
         context.console().say("SSM status " + result.status() + ", remote-run.sh exit "
                 + (runExit.isEmpty() ? "unknown" : runExit) + ", report folder '" + runFolder + "'");
