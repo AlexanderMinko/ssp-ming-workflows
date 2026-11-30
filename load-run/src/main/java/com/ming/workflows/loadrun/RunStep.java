@@ -63,9 +63,7 @@ public final class RunStep implements Step {
         state.putAll(ended);
         context.console().say("SSM status " + result.status() + ", remote-run.sh exit "
                 + (runExit.isEmpty() ? "unknown" : runExit) + ", report folder '" + runFolder + "'");
-        for (String line : lines.subList(Math.max(0, lines.size() - OUTPUT_LINES_SHOWN), lines.size())) {
-            context.console().say(line);
-        }
+        lines.subList(Math.max(0, lines.size() - OUTPUT_LINES_SHOWN), lines.size()).forEach(context.console()::say);
 
         if (!result.succeeded() || !REMOTE_RUN_SUCCESS.equals(runExit)) {
             throw new StepFailure("the run did not succeed; the exit handler still collects its window");
@@ -74,12 +72,10 @@ public final class RunStep implements Step {
 
     /** {@code sed -n 's/^MARKER//p' | tail -n 1}: the value on the last line starting with the marker, or "". */
     private static String lastMarkerValue(List<String> lines, String marker) {
-        String value = "";
-        for (String line : lines) {
-            if (line.startsWith(marker)) {
-                value = line.substring(marker.length());
-            }
-        }
-        return value;
+        return lines.reversed().stream()
+                .filter(line -> line.startsWith(marker))
+                .findFirst()
+                .map(line -> line.substring(marker.length()))
+                .orElse("");
     }
 }

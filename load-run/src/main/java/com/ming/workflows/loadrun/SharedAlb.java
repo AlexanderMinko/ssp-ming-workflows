@@ -31,11 +31,12 @@ public final class SharedAlb {
         do {
             DescribeLoadBalancersResponse response = elb.describeLoadBalancers(
                     DescribeLoadBalancersRequest.builder().marker(marker).build());
-            for (LoadBalancer loadBalancer : response.loadBalancers()) {
-                String name = loadBalancer.loadBalancerName();
-                if (name != null && name.startsWith(NAME_PREFIX)) {
-                    return Optional.of(loadBalancer);
-                }
+            Optional<LoadBalancer> shared = response.loadBalancers().stream()
+                    .filter(loadBalancer -> loadBalancer.loadBalancerName() != null
+                            && loadBalancer.loadBalancerName().startsWith(NAME_PREFIX))
+                    .findFirst();
+            if (shared.isPresent()) {
+                return shared;
             }
             marker = response.nextMarker();
         } while (marker != null && !marker.isEmpty());

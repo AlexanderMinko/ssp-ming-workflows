@@ -13,7 +13,6 @@ import software.amazon.awssdk.services.ec2.model.DescribeInstancesRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstancesResponse;
 import software.amazon.awssdk.services.ec2.model.Filter;
 import software.amazon.awssdk.services.ec2.model.Instance;
-import software.amazon.awssdk.services.ec2.model.Reservation;
 import software.amazon.awssdk.services.ssm.model.DescribeInstanceInformationRequest;
 import software.amazon.awssdk.services.ssm.model.InstanceInformation;
 import software.amazon.awssdk.services.ssm.model.InstanceInformationStringFilter;
@@ -102,11 +101,10 @@ public final class PreflightStep implements Step {
                                     Filter.builder().name("instance-state-name").values("running").build())
                             .nextToken(nextToken)
                             .build());
-            for (Reservation reservation : response.reservations()) {
-                for (Instance instance : reservation.instances()) {
-                    instanceIds.add(instance.instanceId());
-                }
-            }
+            response.reservations().stream()
+                    .flatMap(reservation -> reservation.instances().stream())
+                    .map(Instance::instanceId)
+                    .forEach(instanceIds::add);
             nextToken = response.nextToken();
         } while (nextToken != null && !nextToken.isEmpty());
 

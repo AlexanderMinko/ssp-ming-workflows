@@ -124,9 +124,7 @@ public final class CollectStep implements Step {
             context.console().error("writing the VictoriaMetrics files failed: " + failure.getMessage());
             failedParts.add("VictoriaMetrics");
         }
-        for (String query : metrics.failedQueries()) {
-            context.console().error("query failed: " + query);
-        }
+        metrics.failedQueries().forEach(query -> context.console().error("query failed: " + query));
     }
 
     /** Every file of the directory, by name, as {@code aws s3 cp --recursive} would. */

@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * VictoriaMetrics' HTTP API over one time window, as {@code collect.sh} calls it with curl. A failed query (timeout,
@@ -113,14 +114,12 @@ public final class VictoriaMetrics {
 
     /** The body of a 2xx answer, or {@code null} for any other status or an I/O failure (curl -sf). */
     private String get(String path, Map<String, String> parameters, Duration timeout) throws InterruptedException {
-        StringBuilder url = new StringBuilder(baseUrl.toString()).append(path);
-        char separator = '?';
-        for (Map.Entry<String, String> parameter : parameters.entrySet()) {
-            url.append(separator).append(parameter.getKey()).append('=')
-                    .append(URLEncoder.encode(parameter.getValue(), StandardCharsets.UTF_8));
-            separator = '&';
-        }
-        HttpRequest request = HttpRequest.newBuilder(URI.create(url.toString())).timeout(timeout).GET().build();
+        String query = parameters.entrySet().stream()
+                .map(parameter -> parameter.getKey() + "="
+                        + URLEncoder.encode(parameter.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+        String url = baseUrl + path + (query.isEmpty() ? "" : "?" + query);
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url)).timeout(timeout).GET().build();
         try {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() / 100 != 2) {

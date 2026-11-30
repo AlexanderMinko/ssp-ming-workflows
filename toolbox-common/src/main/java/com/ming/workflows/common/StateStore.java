@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -77,24 +78,17 @@ public final class StateStore {
             denied.addSuppressed(listingFailure);
             throw denied;
         }
-        for (S3Object object : contents) {
-            if (object.key().equals(key)) {
-                return true;
-            }
-        }
-        return false;
+        return contents.stream().anyMatch(object -> object.key().equals(key));
     }
 
     /** The last value written for {@code name}, or "" when it is unset. */
     public String get(String name) {
-        String value = "";
         String prefix = name + "=";
-        for (String line : load()) {
-            if (line.startsWith(prefix)) {
-                value = line.substring(prefix.length());
-            }
-        }
-        return value;
+        return load().reversed().stream()
+                .filter(line -> line.startsWith(prefix))
+                .findFirst()
+                .map(line -> line.substring(prefix.length()))
+                .orElse("");
     }
 
     /** Replaces {@code name}: the old lines go, the new line goes to the end. */
@@ -105,9 +99,7 @@ public final class StateStore {
     /** Replaces each name, as {@link #put} does, in the map's order, with one write. */
     public void putAll(Map<String, String> values) {
         List<String> updated = without(load(), values.keySet());
-        for (Map.Entry<String, String> entry : values.entrySet()) {
-            updated.add(entry.getKey() + "=" + entry.getValue());
-        }
+        values.forEach((name, value) -> updated.add(name + "=" + value));
         save(updated);
     }
 
@@ -128,37 +120,28 @@ public final class StateStore {
         if (lines == null) {
             resolve();
             String content = readIfPresent(s3, bucket, key).orElse("");
-            List<String> read = new ArrayList<>();
-            for (String line : content.split("\n")) {
-                if (!line.isEmpty()) {
-                    read.add(line);
-                }
-            }
-            lines = read;
+            lines = Arrays.stream(content.split("\n")).filter(line -> !line.isEmpty()).toList();
         }
         return lines;
     }
 
     private static List<String> without(List<String> lines, Collection<String> names) {
-        List<String> kept = new ArrayList<>();
-        for (String line : lines) {
-            int separator = line.indexOf('=');
-            boolean named = separator >= 0 && names.contains(line.substring(0, separator));
-            if (!named) {
-                kept.add(line);
-            }
-        }
-        return kept;
+        return lines.stream()
+                .filter(line -> !isNamed(line, names))
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /** Whether {@code line} is {@code <one of names>=…}. */
+    private static boolean isNamed(String line, Collection<String> names) {
+        int separator = line.indexOf('=');
+        return separator >= 0 && names.contains(line.substring(0, separator));
     }
 
     private void save(List<String> updated) {
         resolve();
-        StringBuilder content = new StringBuilder();
-        for (String line : updated) {
-            content.append(line).append('\n');
-        }
+        String content = updated.stream().map(line -> line + "\n").collect(Collectors.joining());
         s3.putObject(PutObjectRequest.builder().bucket(bucket).key(key).contentType("text/plain").build(),
-                RequestBody.fromString(content.toString(), StandardCharsets.UTF_8));
+                RequestBody.fromString(content, StandardCharsets.UTF_8));
         lines = updated;
     }
 }
