@@ -11,9 +11,6 @@ import software.amazon.awssdk.services.ec2.model.DescribeInstancesResponse;
 import software.amazon.awssdk.services.ec2.model.Filter;
 import software.amazon.awssdk.services.ec2.model.Instance;
 import software.amazon.awssdk.services.ec2.model.Reservation;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeLoadBalancersRequest;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeLoadBalancersResponse;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.LoadBalancer;
 import software.amazon.awssdk.services.ssm.model.DescribeInstanceInformationRequest;
 import software.amazon.awssdk.services.ssm.model.InstanceInformation;
 import software.amazon.awssdk.services.ssm.model.InstanceInformationStringFilter;
@@ -26,7 +23,6 @@ import software.amazon.awssdk.services.sts.model.GetCallerIdentityRequest;
 public final class PreflightStep implements Step {
 
     public static final String INSTANCE_NAME = "eks-dev-load-generator";
-    public static final String ALB_PREFIX = "k8s-edge-shared";
 
     private static final long BUSY_CHECK_TIMEOUT_SECONDS = 60;
     private static final Duration BUSY_CHECK_POLL = Duration.ofSeconds(3);
@@ -66,9 +62,9 @@ public final class PreflightStep implements Step {
 
         String baseUrl = form.baseUrl();
         if (baseUrl.isEmpty()) {
-            String dnsName = albDnsName();
+            String dnsName = new SharedAlb(context.clients().elb()).find().map(SharedAlb::dnsName).orElse("");
             if (dnsName.isEmpty()) {
-                throw new StepFailure("baseUrl is empty and no ALB named " + ALB_PREFIX
+                throw new StepFailure("baseUrl is empty and no ALB named " + SharedAlb.NAME_PREFIX
                         + "* exists. Is the cluster up?");
             }
             baseUrl = "http://" + dnsName;
@@ -122,23 +118,6 @@ public final class PreflightStep implements Step {
             return "None";
         }
         return information.getFirst().pingStatusAsString();
-    }
-
-    /** The DNS name of the first ALB whose name starts with {@code ALB_PREFIX}, or "". */
-    private String albDnsName() {
-        String marker = null;
-        do {
-            DescribeLoadBalancersResponse response = context.clients().elb().describeLoadBalancers(
-                    DescribeLoadBalancersRequest.builder().marker(marker).build());
-            for (LoadBalancer loadBalancer : response.loadBalancers()) {
-                String name = loadBalancer.loadBalancerName();
-                if (name != null && name.startsWith(ALB_PREFIX)) {
-                    return loadBalancer.dnsName() == null ? "" : loadBalancer.dnsName();
-                }
-            }
-            marker = response.nextMarker();
-        } while (marker != null && !marker.isEmpty());
-        return "";
     }
 
     /** {@code head -n 3 | tr '\n' ' '}: the first three lines, each newline turned into a space. */

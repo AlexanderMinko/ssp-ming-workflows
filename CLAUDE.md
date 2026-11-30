@@ -65,7 +65,7 @@ The repo has two halves: a Maven project that builds the image, and a Helm chart
 |---|---|
 | `pom.xml`, `mvnw`, `.mvn/` | Maven parent: Java 25, pinned library versions (AWS SDK v2 BOM, Jackson, JUnit 5, Mockito, `slf4j-nop`), plugins |
 | `toolbox-common/` | shared by every workflow: the `Step` contract, `StateStore` (S3), `SsmCommands`, `AwsClients`, `Console`, `Environment`, `StepFailure` |
-| `load-run/` | load-run's steps (`PreflightStep`, `RunStep`, `CancelStep`, `CollectStep`), `LoadRunForm`, `RemoteScripts`, `TimeWindow`, and the ported collect (`VictoriaMetrics`, `AnalysisFiles`, `AlbMetrics`) |
+| `load-run/` | load-run's steps (`PreflightStep`, `RunStep`, `CancelStep`, `CollectStep`), `LoadRunForm`, `RemoteScripts`, `TimeWindow`, `SharedAlb` (finds the shared ALB for preflight and collect), and the ported collect (`VictoriaMetrics`, `AnalysisFiles`, `AlbMetrics`) |
 | `load-run/.../LoadRunSteps.java` | load-run's step registry: step name → step |
 | `toolbox-app/` | `ToolboxMain` (`<workflow> <step>` → step → exit code) and the shade plugin that builds `toolbox-app/target/toolbox.jar` |
 | `Dockerfile`, `.dockerignore` | the image (section "The image") |
@@ -206,7 +206,7 @@ longer calls the bash. Publishers keeps it for manual runs. A change to their fi
 needs the same change on the other. The analysis checklist in the publishers `CLAUDE.md` reads those files.
 
 Other facts the Java code hard-codes: the IAM role and its scope (`ssp-ming-exchange-terraform/platform/06-argo-workflows.tf`),
-the instance tag `eks-dev-load-generator` and the ALB prefix `k8s-edge-shared` (`PreflightStep`), ServiceAccount
+the instance tag `eks-dev-load-generator` and the ALB prefix `k8s-edge-shared` (`SharedAlb`), ServiceAccount
 `load-run` (helm repo `platform/argo-workflows/values.yaml`), and `vmsingle-vm.monitoring:8428` (`VM_URL` in
 `workflow.yaml`).
 

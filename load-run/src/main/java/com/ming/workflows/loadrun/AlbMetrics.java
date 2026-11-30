@@ -22,9 +22,6 @@ import software.amazon.awssdk.services.cloudwatch.model.MetricDataQuery;
 import software.amazon.awssdk.services.cloudwatch.model.MetricDataResult;
 import software.amazon.awssdk.services.cloudwatch.model.MetricStat;
 import software.amazon.awssdk.services.elasticloadbalancingv2.ElasticLoadBalancingV2Client;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeLoadBalancersRequest;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.DescribeLoadBalancersResponse;
-import software.amazon.awssdk.services.elasticloadbalancingv2.model.LoadBalancer;
 
 /**
  * The shared ALB's view of a load run, per minute, from CloudWatch: the port of {@code alb-metrics.sh} that writes
@@ -35,7 +32,6 @@ public final class AlbMetrics {
 
     private static final String NAMESPACE = "AWS/ApplicationELB";
     private static final int PERIOD_SECONDS = 60;
-    private static final String ARN_MARKER = "loadbalancer/";
     private static final String MISSING = "-";
     private static final String NOT_SUMMED = ".";
     private static final BigDecimal MILLIS_PER_SECOND = BigDecimal.valueOf(1000);
@@ -69,31 +65,18 @@ public final class AlbMetrics {
         }
     }
 
-    private final ElasticLoadBalancingV2Client elb;
+    private final SharedAlb sharedAlb;
     private final CloudWatchClient cloudWatch;
 
     public AlbMetrics(ElasticLoadBalancingV2Client elb, CloudWatchClient cloudWatch) {
-        this.elb = elb;
+        this.sharedAlb = new SharedAlb(elb);
         this.cloudWatch = cloudWatch;
     }
 
-    /** The CloudWatch dimension of the first ALB named {@code ALB_PREFIX*}: its ARN after {@code loadbalancer/}. */
+    /** The shared ALB's CloudWatch dimension; fails the step when the ALB doesn't exist. */
     public String dimension() {
-        String marker = null;
-        do {
-            DescribeLoadBalancersResponse response = elb.describeLoadBalancers(
-                    DescribeLoadBalancersRequest.builder().marker(marker).build());
-            for (LoadBalancer loadBalancer : response.loadBalancers()) {
-                String name = loadBalancer.loadBalancerName();
-                if (name != null && name.startsWith(PreflightStep.ALB_PREFIX)) {
-                    String arn = loadBalancer.loadBalancerArn();
-                    int markerIndex = arn.indexOf(ARN_MARKER);
-                    return markerIndex < 0 ? arn : arn.substring(markerIndex + ARN_MARKER.length());
-                }
-            }
-            marker = response.nextMarker();
-        } while (marker != null && !marker.isEmpty());
-        throw new StepFailure("no ALB named " + PreflightStep.ALB_PREFIX + "* exists. Is the cluster up?");
+        return sharedAlb.find().map(SharedAlb::cloudWatchDimension).orElseThrow(() -> new StepFailure(
+                "no ALB named " + SharedAlb.NAME_PREFIX + "* exists. Is the cluster up?"));
     }
 
     /** The per-minute table over exactly {@code window}, with its title line and a {@code total} row. */
